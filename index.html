@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Service Management Dashboard</title>
+<style>
+  body { font-family: Arial, sans-serif; margin:0; padding:0; background:#f4f4f4; }
+  header { background:#007bff; color:#fff; padding:10px; text-align:center; }
+  nav { background:#333; color:#fff; display:flex; }
+  nav button { flex:1; padding:10px; border:none; background:#333; color:#fff; cursor:pointer; }
+  nav button.active { background:#007bff; }
+  .page { display:none; padding:20px; }
+  .page.active { display:block; }
+  table { width:100%; border-collapse:collapse; margin-bottom:20px; }
+  table, th, td { border:1px solid #ccc; }
+  th, td { padding:8px; text-align:left; }
+  .status-badge { padding:2px 5px; border-radius:3px; color:#fff; font-weight:bold; }
+  .status-active { background:green; }
+  .status-expired { background:red; }
+  .status-completed { background:gray; }
+  .dashboard-alert { padding:10px; margin-bottom:5px; border-radius:5px; background:red; color:white; font-weight:bold; }
+  #calendarGrid { display:grid; grid-template-columns:repeat(7, 1fr); gap:5px; }
+  .calendar-day { border:1px solid #ccc; padding:5px; min-height:50px; background:#fff; }
+  .calendar-day.holiday { background:#ffefef; }
+  .calendar-service { font-size:0.8em; margin-top:2px; padding:2px 3px; border-radius:3px; display:block; color:#fff; }
+  .calendar-service.active { background:green; }
+  .calendar-service.expired { background:red; }
+  .calendar-service.completed { background:gray; }
+  .alert-warning { background:#fff3cd; color:#856404; font-weight:bold; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Service Management Dashboard</h1>
+</header>
+
+<nav>
+  <button onclick="showPage('dashboard')" class="active">Dashboard</button>
+  <button onclick="showPage('customersPage')">Customers</button>
+  <button onclick="showPage('servicesPage')">Services</button>
+  <button onclick="showPage('completedPage')">Completed</button>
+  <button onclick="showPage('calendarPage')">Calendar</button>
+  <button onclick="showPage('settingsPage')">Settings</button>
+  <button onclick="showPage('calculatorPage')">Calculator</button>
+</nav>
+
+<div id="dashboard" class="page active">
+  <h2>Dashboard</h2>
+  <div>Total Customers: <span id="totalCustomers">0</span></div>
+  <div>Services Due Soon (7 days): <span id="dueSoonCount">0</span></div>
+  <div>Expired Services: <span id="expiredCount">0</span></div>
+  <div>Completed Services: <span id="completedCount">0</span></div>
+  <div id="alertBox"></div>
+</div>
+
+<div id="customersPage" class="page">
+  <h2>Customers</h2>
+  <input id="cName" placeholder="Name">
+  <input id="cId" placeholder="ID Number">
+  <input id="cPhone" placeholder="Phone">
+  <input id="cDesc" placeholder="Description">
+  <button onclick="addCustomer()">Add Customer</button>
+  <table>
+    <thead>
+      <tr><th>Name</th><th>ID</th><th>Phone</th><th>Description</th><th>Actions</th></tr>
+    </thead>
+    <tbody id="customerTable"></tbody>
+  </table>
+</div>
+
+<div id="servicesPage" class="page">
+  <h2>Services</h2>
+  <select id="serviceCustomer"></select>
+  <input id="serviceType" placeholder="Service Type">
+  <input id="renewedDate" type="date">
+  <input id="expiryDate" type="date">
+  <button onclick="addService()">Add Service</button>
+  <table>
+    <thead>
+      <tr><th>Customer</th><th>Type</th><th>Renewed</th><th>Expiry</th><th>Status</th><th>Actions</th></tr>
+    </thead>
+    <tbody id="serviceTable"></tbody>
+  </table>
+</div>
+
+<div id="completedPage" class="page">
+  <h2>Completed Services</h2>
+  <ul id="completedList"></ul>
+</div>
+
+<div id="calendarPage" class="page">
+  <h2>Calendar</h2>
+  <select id="calendarMonth"></select>
+  <select id="calendarYear"></select>
+  <div id="calendarGrid"></div>
+</div>
+
+<div id="settingsPage" class="page">
+  <h2>Settings</h2>
+  <label>
+    <input type="checkbox" id="soundToggle"> Enable Sound Notifications
+  </label>
+  <br>
+  <label>
+    <input type="checkbox" id="notifyToggle"> Enable Dashboard Alerts
+  </label>
+  <br>
+  <button onclick="saveSettings()">Save Settings</button>
+</div>
+
+<div id="calculatorPage" class="page">
+  <h2>Calculator</h2>
+  <input id="calcDisplay" disabled>
+  <br>
+  <button onclick="calcPress('1')">1</button>
+  <button onclick="calcPress('2')">2</button>
+  <button onclick="calcPress('3')">3</button>
+  <button onclick="calcPress('+')">+</button>
+  <br>
+  <button onclick="calcPress('4')">4</button>
+  <button onclick="calcPress('5')">5</button>
+  <button onclick="calcPress('6')">6</button>
+  <button onclick="calcPress('-')">-</button>
+  <br>
+  <button onclick="calcPress('7')">7</button>
+  <button onclick="calcPress('8')">8</button>
+  <button onclick="calcPress('9')">9</button>
+  <button onclick="calcPress('*')">*</button>
+  <br>
+  <button onclick="calcPress('0')">0</button>
+  <button onclick="calcPress('.')">.</button>
+  <button onclick="calculate()">=</button>
+  <button onclick="clearCalc()">C</button>
+</div>
+
+<script>
+/* ========================================================= */
+/* GLOBAL DATA STORAGE */
+let customers  = JSON.parse(localStorage.getItem("customers")) || [];
+let services   = JSON.parse(localStorage.getItem("services")) || [];
+let completed  = JSON.parse(localStorage.getItem("completed")) || [];
+let settings   = JSON.parse(localStorage.getItem("settings")) || { sound:true, notify:true };
+
+/* ========================================================= */
+/* UTILITY FUNCTIONS */
+function saveData() {
+  localStorage.setItem("customers", JSON.stringify(customers));
+  localStorage.setItem("services", JSON.stringify(services));
+  localStorage.setItem("completed", JSON.stringify(completed));
+  localStorage.setItem("settings", JSON.stringify(settings));
+}
+function todayISO() { return new Date().toISOString().split("T")[0]; }
+function daysBetween(date1, date2) { return Math.ceil((new Date(date2) - new Date(date1))/(1000*60*60*24)); }
+
+/* ========================================================= */
+/* CUSTOMER MANAGEMENT */
+const cName = document.getElementById("cName");
+const cId = document.getElementById("cId");
+const cPhone = document.getElementById("cPhone");
+const cDesc = document.getElementById("cDesc");
+const customerTable = document.getElementById("customerTable");
+function addCustomer() {
+  const name=cName.value.trim(), id=cId.value.trim(), phone=cPhone.value.trim(), desc=cDesc.value.trim();
+  if(!name){alert("Customer name is required"); return;}
+  customers.push({id:Date.now(), name, idNo:id, phone, desc});
+  saveData(); cName.value=cId.value=cPhone.value=cDesc.value="";
+  renderCustomers(); renderServiceCustomerOptions(); refreshDashboard();
+}
+function renderCustomers() {
+  customerTable.innerHTML="";
+  customers.forEach((c,i)=>{
+    customerTable.innerHTML+=`<tr>
+      <td>${c.name}</td><td>${c.idNo||"-"}</td><td>${c.phone||"-"}</td><td>${c.desc||"-"}</td>
+      <td><button onclick="deleteCustomer(${i})">Delete</button></td></tr>`;
+  });
+}
+function deleteCustomer(index){
+  if(!confirm("Delete this customer and all related services?")) return;
+  const removed=customers.splice(index,1)[0];
+  services=services.filter(s=>s.customer!==removed.name);
+  saveData(); renderCustomers(); renderServices(); renderServiceCustomerOptions(); refreshDashboard(); renderCalendar();
+}
+
+/* ========================================================= */
+/* SERVICE MANAGEMENT */
+const serviceCustomer=document.getElementById("serviceCustomer");
+const serviceType=document.getElementById("serviceType");
+const renewedDate=document.getElementById("renewedDate");
+const expiryDate=document.getElementById("expiryDate");
+const serviceTable=document.getElementById("serviceTable");
+function renderServiceCustomerOptions(){ serviceCustomer.innerHTML=""; customers.forEach(c=>serviceCustomer.innerHTML+=`<option value="${c.name}">${c.name}</option>`);}
+function addService(){
+  const customer=serviceCustomer.value,type=serviceType.value.trim(),renewed=renewedDate.value,expiry=expiryDate.value;
+  if(!customer||!type||!expiry){alert("Customer, Service Type and Expiry Date are required"); return;}
+  services.push({id:Date.now(), customer, type, renewed, expiry, status:"active"});
+  saveData(); serviceType.value=renewedDate.value=expiryDate.value="";
+  renderServices(); refreshDashboard(); renderCalendar();
+}
+function renderServices(){
+  serviceTable.innerHTML="";
+  const today=new Date(todayISO());
+  services.forEach((s,index)=>{
+    const expiryDateObj=new Date(s.expiry);
+    if(expiryDateObj<today && s.status!=="completed") s.status="expired";
+    serviceTable.innerHTML+=`<tr>
+      <td>${s.customer}</td><td>${s.type}</td><td>${s.renewed||"-"}</td><td>${s.expiry}</td>
+      <td><span class="status-badge status-${s.status}">${s.status.toUpperCase()}</span></td>
+      <td>
+        <button onclick="markCompleted(${index})">Complete</button>
+        <button onclick="editService(${index})">Edit</button>
+        <button onclick="deleteService(${index})">Delete</button>
+      </td>
+    </tr>`;
+  });
+  saveData(); highlightDueSoon();
+}
+function deleteService(index){ if(!confirm("Delete this service?")) return; services.splice(index,1); saveData(); renderServices(); refreshDashboard(); renderCalendar(); }
+function editService(index){
+  const s=services[index]; serviceCustomer.value=s.customer; serviceType.value=s.type; renewedDate.value=s.renewed; expiryDate.value=s.expiry;
+  services.splice(index,1); saveData(); renderServices();
+}
+function markCompleted(index){
+  const s=services.splice(index,1)[0]; s.status="completed"; completed.push(s);
+  saveData(); renderServices(); renderCompleted(); refreshDashboard(); renderCalendar();
+}
+
+/* ========================================================= */
+/* COMPLETED SERVICES */
+const completedList=document.getElementById("completedList");
+function renderCompleted(){ completedList.innerHTML=""; completed.forEach(c=>completedList.innerHTML+=`<li>${c.customer} – ${c.type} (Completed)</li>`);}
+
+/* ========================================================= */
+/* DASHBOARD */
+let soundTimer=null;
+const totalCustomers=document.getElementById("totalCustomers");
+const completedCount=document.getElementById("completedCount");
+const expiredCountElem=document.getElementById("expiredCount");
+const dueSoonCountElem=document.getElementById("dueSoonCount");
+const alertBox=document.getElementById("alertBox");
+
+function updateDashboard(){
+  const today=new Date(todayISO()); let expiredServices=[], dueSoonServices=[];
+  services.forEach(s=>{
+    if(s.status==="completed") return;
+    const expiryDateObj=new Date(s.expiry), daysLeft=daysBetween(todayISO(),s.expiry);
+    if(expiryDateObj<today){ s.status="expired"; expiredServices.push(s);}
+    else if(daysLeft<=7){ s.status="active"; dueSoonServices.push(s);}
+    else s.status="active";
+  });
+  totalCustomers.textContent=customers.length; completedCount.textContent=completed.length;
+  expiredCountElem.textContent=expiredServices.length; dueSoonCountElem.textContent=dueSoonServices.length;
+  alertBox.innerHTML="";
+  if(expiredServices.length>0){
+    expiredServices.forEach(s=>{alertBox.innerHTML+=`<div class="dashboard-alert">🔴 ${s.customer} – ${s.type} has expired</div>`;});
+    if(settings.sound) startNotificationSound();
+  } else if(dueSoonServices.length>0){
+    dueSoonServices.forEach(s=>{alertBox.innerHTML+=`<div class="dashboard-alert alert-warning">⚠️ ${s.customer} – ${s.type} is due in ${daysBetween(todayISO(),s.expiry)} day(s)</div>`;});
+  } else stopNotificationSound();
+  saveData();
+}
+function highlightDueSoon(){
+  const today=new Date(todayISO());
+  services.forEach((s,index)=>{
+    const daysLeft=daysBetween(todayISO(),s.expiry);
+    const row=serviceTable.rows[index];
+    if(row && s.status!=="completed"){
+      if(daysLeft<=7 && daysLeft>0) row.style.backgroundColor="#fff3cd"; else row.style.backgroundColor="";
+    }
+  });
+}
+function refreshDashboard(){ updateDashboard(); renderServices(); highlightDueSoon(); renderCompleted(); }
+function startNotificationSound(){ if(soundTimer) return; soundTimer=setInterval(()=>{ new Audio("notification.mp3").play(); },3000); }
+function stopNotificationSound(){ if(soundTimer){ clearInterval(soundTimer); soundTimer=null; }}
+
+/* ========================================================= */
+/* CALCULATOR */
+let calcValue=""; const calcDisplay=document.getElementById("calcDisplay");
+function calcPress(v){ calcValue+=v; calcDisplay.value=calcValue; }
+function calculate(){ try{ calcValue=eval(calcValue).toString(); calcDisplay.value=calcValue; }catch{ alert("Invalid expression");} }
+function clearCalc(){ calcValue=""; calcDisplay.value=""; 
+}
+
+/* ========================================================= */
+/* SETTINGS */
+const soundToggle=document.getElementById("soundToggle");
+const notifyToggle=document.getElementById("notifyToggle");
+function saveSettings(){
+  settings.sound=soundToggle.checked; settings.notify=notifyToggle.checked; saveData();
+  alert("Settings saved successfully");
+}
+
+/* ========================================================= */
+/* CALENDAR */
+const kenyaHolidays={ "01-01":"New Year","05-01":"Labour Day","06-01":"Madaraka Day","10-20":"Mashujaa Day","12-12":"Jamhuri Day","12-25":"Christmas"};
+const calendarMonth=document.getElementById("calendarMonth"); const calendarYear=document.getElementById("calendarYear"); const calendarGrid=document.getElementById("calendarGrid");
+function initCalendar(){
+  calendarMonth.innerHTML=""; calendarYear.innerHTML="";
+  const months=["January","February","March","April","May","June","July","August","September","October","November","December"];
+  months.forEach((m,i)=>calendarMonth.innerHTML+=`<option value="${i}">${m}</option>`);
+  for(let y=2024;y<=2035;y++) calendarYear.innerHTML+=`<option>${y}</option>`;
+  const now=new Date(); calendarMonth.value=now.getMonth(); calendarYear.value=now.getFullYear();
+  renderCalendar();
+}
+function renderCalendar(){
+  calendarGrid.innerHTML="";
+  const month=+calendarMonth.value, year=+calendarYear.value;
+  const firstDay=new Date(year,month,1).getDay(), days=new Date(year,month+1,0).getDate();
+  for(let i=0;i<firstDay;i++) calendarGrid.innerHTML+="<div></div>";
+  for(let d=1; d<=days; d++){
+    const dateStr=`${year}-${String(month+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    const key=`${String(month+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    const servicesToday=services.filter(s=>s.expiry===dateStr);
+    let svcHTML=""; servicesToday.forEach(s=>{ svcHTML+=`<div class="calendar-service ${s.status}">${s.type}</div>`; });
+    calendarGrid.innerHTML+=`<div class="calendar-day ${kenyaHolidays[key]?"holiday":""}">
+      <div class="date">${d}</div>${kenyaHolidays[key]?`<div class="holiday-name">${kenyaHolidays[key]}</div>`:""}${svcHTML}</div>`;
+  }
+}
+
+/* ========================================================= */
+/* PAGE NAVIGATION */
+function showPage(id){ document.querySelectorAll(".page").forEach(p=>p.classList.remove("active")); document.getElementById(id).classList.add("active"); }
+
+/* ========================================================= */
+/* INITIALIZATION */
+renderCustomers(); renderServices(); renderCompleted(); renderServiceCustomerOptions(); refreshDashboard(); initCalendar();
+soundToggle.checked=settings.sound; notifyToggle.checked=settings.notify;
+</script>
+
+</body>
+</html>
